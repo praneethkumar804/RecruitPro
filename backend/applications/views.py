@@ -12,6 +12,7 @@ from .serializers import (
 )
 from .permissions import IsCandidate
 from jobs.models import Job
+from .ats_analyzer import extract_text_from_file, analyze_ats
 
 class ResumeCreateView(generics.ListCreateAPIView):
     serializer_class = ResumeSerializer
@@ -28,7 +29,19 @@ class ApplicationListCreateView(generics.ListCreateAPIView):
             .select_related("job__company", "resume")
             .prefetch_related("interviews")
         )
-    def perform_create(self, serializer): serializer.save(candidate=self.request.user)
+    def perform_create(self, serializer):
+        application = serializer.save(candidate=self.request.user)
+        try:
+            if application.resume and application.resume.file:
+                resume_text = extract_text_from_file(application.resume.file.path)
+                job_title = application.job.title if application.job else ""
+                job_desc = application.job.description if application.job else ""
+                report = analyze_ats(resume_text, job_title, job_desc)
+                application.ats_score = report.get("ats_score")
+                application.ats_report = report
+                application.save(update_fields=["ats_score", "ats_report"])
+        except Exception:
+            pass
 
 class EmployerApplicationsView(generics.ListAPIView):
     serializer_class = ApplicationSerializer
@@ -143,3 +156,46 @@ class InterviewListView(generics.ListAPIView):
         return Interview.objects.filter(
             application__candidate=user
         ).select_related("application__job__company", "application__candidate").order_by("scheduled_at")
+
+
+class AtsCheckView(APIView):
+    """
+    Evaluates ATS score for a resume before applying.
+    Accepts uploaded file OR raw text OR resume_id, with optional job_id or custom job description.
+    """
+    permission_classes = [permissions.IsAuthenticated]
+
+    def post(self, request):
+        resume_text = request.data.get("resume_text", "").strip()
+        uploaded_file = request.FILES.get("file")
+        resume_id = request.data.get("resume_id")
+        job_id = request.data.get("job_id")
+        job_title = request.data.get("job_title", "").strip()
+        job_description = request.data.get("job_description", "").strip()
+
+        if uploaded_file:
+            resume_text = extract_text_from_file(uploaded_file)
+        elif resume_id:
+            resume_obj = Resume.objects.filter(id=resume_id, candidate=request.user).first()
+            if resume_obj and resume_obj.file:
+                resume_text = extract_text_from_file(resume_obj.file.path)
+
+        if not resume_text:
+            return Response(
+                {"detail": "Please provide a resume file or text to analyze."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        if job_id:
+            job = Job.objects.filter(id=job_id).first()
+            if job:
+                job_title = job.title
+                job_description = job.description
+
+        report = analyze_ats(
+            resume_text=resume_text,
+            target_job_title=job_title,
+            target_job_description=job_description,
+        )
+        return Response(report)
+

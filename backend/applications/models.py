@@ -24,6 +24,8 @@ class Application(models.Model):
     applied_at = models.DateTimeField(auto_now_add=True)
     viewed_at = models.DateTimeField(null=True, blank=True)
     status_updated_at = models.DateTimeField(auto_now=True)
+    ats_score = models.PositiveSmallIntegerField(null=True, blank=True)
+    ats_report = models.JSONField(default=dict, blank=True)
     class Meta:
         constraints = [models.UniqueConstraint(fields=["job", "candidate"], name="unique_candidate_job_application")]
         ordering = ["-applied_at"]

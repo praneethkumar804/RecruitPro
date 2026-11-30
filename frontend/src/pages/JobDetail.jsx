@@ -1,9 +1,10 @@
 import { useEffect, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
-import api from '../api'
+import api, { checkAts } from '../api'
 import Icon from '../components/common/Icon'
 import { useAuth } from '../context/AuthContext'
 import { formatDate, formatSalary, messageFromError } from '../utils/formatters'
+import AtsModal from '../components/ats/AtsModal'
 
 export default function JobDetail() {
   const { id } = useParams()
@@ -24,6 +25,36 @@ export default function JobDetail() {
   const [aiAnalysis, setAiAnalysis] = useState(null)
   const [analyzingAi, setAnalyzingAi] = useState(false)
   const [aiError, setAiError] = useState('')
+
+  // ATS Pre-Check state
+  const [atsReport, setAtsReport] = useState(null)
+  const [checkingAts, setCheckingAts] = useState(false)
+  const [showAtsModal, setShowAtsModal] = useState(false)
+
+  async function handlePreCheckAts() {
+    if (!user) {
+      navigate('/login', { state: { from: `/jobs/${id}` } })
+      return
+    }
+    if (!resume) {
+      setMessage('Please choose a resume file to check ATS score.')
+      return
+    }
+    setCheckingAts(true)
+    setMessage('')
+    try {
+      const formData = new FormData()
+      formData.append('file', resume)
+      formData.append('job_id', id)
+      const data = await checkAts(formData)
+      setAtsReport(data)
+      setShowAtsModal(true)
+    } catch (err) {
+      setMessage(`ATS Check Error: ${messageFromError(err)}`)
+    } finally {
+      setCheckingAts(false)
+    }
+  }
 
   useEffect(() => {
     let active = true
@@ -287,6 +318,47 @@ export default function JobDetail() {
                   required
                 />
               </label>
+
+              {resume && (
+                <div style={{ marginBottom: '10px' }}>
+                  <button
+                    type="button"
+                    className="button button-secondary"
+                    style={{
+                      width: '100%',
+                      minHeight: '34px',
+                      fontSize: '11px',
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      gap: '6px',
+                    }}
+                    onClick={handlePreCheckAts}
+                    disabled={checkingAts}
+                  >
+                    {checkingAts ? 'Calculating ATS Score…' : '⚡ Check Resume ATS Score'}
+                    <Icon name="spark" size={13} />
+                  </button>
+                  {atsReport && (
+                    <div style={{ marginTop: '6px', textAlign: 'center' }}>
+                      <button
+                        type="button"
+                        className={`ats-badge ${
+                          atsReport.ats_score >= 80
+                            ? 'ats-badge-green'
+                            : atsReport.ats_score >= 60
+                            ? 'ats-badge-amber'
+                            : 'ats-badge-red'
+                        }`}
+                        onClick={() => setShowAtsModal(true)}
+                      >
+                        🎯 {atsReport.ats_score}/100 ATS Score ({atsReport.tier}) — View Tips
+                      </button>
+                    </div>
+                  )}
+                </div>
+              )}
+
               <label className="form-label">
                 Note to the team <span>Optional</span>
                 <textarea
@@ -317,6 +389,14 @@ export default function JobDetail() {
           </div>
         </aside>
       </div>
+
+      {showAtsModal && atsReport && (
+        <AtsModal
+          report={atsReport}
+          onClose={() => setShowAtsModal(false)}
+          title={`ATS Match Report · ${job.title}`}
+        />
+      )}
     </div>
   )
 }

@@ -233,3 +233,122 @@ def test_schedule_interview_notifies_candidate(tmp_path):
     notifs = cand_client.get("/api/notifications/")
     assert notifs.data["count"] == 1
     assert "interview has been scheduled" in notifs.data["results"][0]["message"]
+
+
+@pytest.mark.django_db
+def test_ats_pre_check_endpoint():
+    candidate = User.objects.create_user(
+        email="ats_candidate@example.com",
+        username="ats_candidate",
+        password="StrongPass!234",
+        role="CANDIDATE",
+    )
+    client = APIClient()
+    client.force_authenticate(user=candidate)
+
+    sample_resume = (
+        "PROFESSIONAL SUMMARY\n"
+        "Senior Software Engineer with 5 years of experience in Python, Django, React, and PostgreSQL.\n"
+        "Contact: ats_candidate@example.com | +91 9876543210\n"
+        "WORK EXPERIENCE\n"
+        "Tech Lead at Alpha Corp. Architected, optimized and deployed scalable microservices.\n"
+        "Reduced database query latency by 45% and improved throughput for 100k daily active users.\n"
+        "SKILLS\n"
+        "Python, Django, React, PostgreSQL, Docker, Git, REST API\n"
+        "EDUCATION\n"
+        "B.Tech in Computer Science\n"
+        "PROJECTS\n"
+        "Built real-time recruitment analytics portal with automated ATS screening.\n"
+    )
+
+    response = client.post(
+        "/api/applications/check-ats/",
+        {
+            "resume_text": sample_resume,
+            "job_title": "Full Stack Python Engineer",
+            "job_description": "We need experience in Python, Django, React, Docker, and REST API.",
+        },
+        format="json",
+    )
+
+    assert response.status_code == 200
+    assert response.data["ats_score"] >= 80
+    assert response.data["tier"] == "ATS Optimized"
+    assert "Python" in response.data["matched_skills"]
+    assert "Django" in response.data["matched_skills"]
+    assert response.data["metrics_detected_count"] > 0
+    assert len(response.data["strengths"]) > 0
+
+
+@pytest.mark.django_db
+def test_application_submission_calculates_ats(tmp_path):
+    employer = User.objects.create_user(
+        email="ats_emp@example.com",
+        username="ats_emp",
+        password="StrongPass!234",
+        role="EMPLOYER",
+    )
+    candidate = User.objects.create_user(
+        email="ats_cand@example.com",
+        username="ats_cand",
+        password="StrongPass!234",
+        role="CANDIDATE",
+    )
+    company = Company.objects.create(name="ATS Tech", location="Bangalore")
+    job = Job.objects.create(
+        company=company,
+        created_by=employer,
+        title="Django Developer",
+        description="Looking for Python, Django, REST API, MySQL.",
+        location="Bangalore",
+        status="PUBLISHED",
+    )
+
+    sample_resume = (
+        "John Doe - Backend Developer\n"
+        "john@example.com | +91 9876543211\n"
+        "WORK EXPERIENCE\n"
+        "Developed REST API using Python and Django. Automated workflows for 500+ clients.\n"
+        "EDUCATION\n"
+        "B.S. in Software Engineering\n"
+        "SKILLS\n"
+        "Python, Django, MySQL, REST API\n"
+    )
+
+    with override_settings(MEDIA_ROOT=tmp_path):
+        resume_file = SimpleUploadedFile(
+            "resume.txt",
+            sample_resume.encode("utf-8"),
+            content_type="text/plain",
+        )
+        resume = Resume.objects.create(
+            candidate=candidate,
+            file=resume_file,
+            original_name="resume.txt",
+        )
+
+        client = APIClient()
+        client.force_authenticate(user=candidate)
+        app_resp = client.post(
+            "/api/applications/",
+            {
+                "job": job.id,
+                "resume": resume.id,
+                "cover_letter": "Excited for this role!",
+            },
+            format="json",
+        )
+
+        assert app_resp.status_code == 201
+        assert app_resp.data["ats_score"] is not None
+        assert app_resp.data["ats_score"] > 50
+
+        # Employer can view applicant's ATS score and report
+        emp_client = APIClient()
+        emp_client.force_authenticate(user=employer)
+        emp_resp = emp_client.get("/api/applications/employer/")
+        assert emp_resp.status_code == 200
+        first_app = emp_resp.data["results"][0]
+        assert first_app["ats_score"] is not None
+        assert first_app["ats_report"]["ats_score"] is not None
+

@@ -5,6 +5,8 @@ import Icon from '../components/common/Icon'
 import StatCard from '../components/common/StatCard'
 import { useAuth } from '../context/AuthContext'
 import { formatDate, messageFromError } from '../utils/formatters'
+import AtsModal from '../components/ats/AtsModal'
+import AtsResumeChecker from '../components/ats/AtsResumeChecker'
 
 export function SignInPrompt() {
   const location = useLocation()
@@ -177,6 +179,8 @@ function CandidateDashboard() {
   const [resumes, setResumes] = useState([])
   const [notifications, setNotifications] = useState([])
   const [interviews, setInterviews] = useState([])
+  const [availableJobs, setAvailableJobs] = useState([])
+  const [selectedAtsReport, setSelectedAtsReport] = useState(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
   const [uploading, setUploading] = useState(false)
@@ -190,13 +194,15 @@ function CandidateDashboard() {
       api.get('/resumes/'),
       api.get('/notifications/').catch(() => ({ data: [] })),
       api.get('/interviews/').catch(() => ({ data: [] })),
+      getJobs({ ordering: '-created_at' }).catch(() => []),
     ])
-      .then(([apps, files, notifs, ints]) => {
+      .then(([apps, files, notifs, ints, jobsData]) => {
         if (active) {
           setApplications(Array.isArray(apps.data) ? apps.data : apps.data.results || [])
           setResumes(Array.isArray(files.data) ? files.data : files.data.results || [])
           setNotifications(Array.isArray(notifs.data) ? notifs.data : notifs.data.results || [])
           setInterviews(Array.isArray(ints.data) ? ints.data : ints.data.results || [])
+          setAvailableJobs(Array.isArray(jobsData) ? jobsData : jobsData.results || [])
         }
       })
       .catch(err => {
@@ -317,6 +323,9 @@ function CandidateDashboard() {
         </section>
       )}
 
+      {/* ATS Resume Pre-Screening Checker */}
+      <AtsResumeChecker resumes={resumes} jobs={availableJobs} />
+
       <div className="dashboard-columns">
         <section className="panel applications-panel">
           <div className="panel-heading">
@@ -351,9 +360,33 @@ function CandidateDashboard() {
                         <span>{application.company_name || 'Growing team'}</span>
                       </div>
                     </div>
-                    <span className={`status-pill status-${(application.status || '').toLowerCase()}`}>
-                      {(application.status || '').replaceAll('_', ' ')}
-                    </span>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                      {application.ats_score != null && (
+                        <button
+                          type="button"
+                          className={`ats-badge ${
+                            application.ats_score >= 80
+                              ? 'ats-badge-green'
+                              : application.ats_score >= 60
+                              ? 'ats-badge-amber'
+                              : 'ats-badge-red'
+                          }`}
+                          onClick={() =>
+                            setSelectedAtsReport(
+                              application.ats_report && Object.keys(application.ats_report).length > 0
+                                ? application.ats_report
+                                : { ats_score: application.ats_score }
+                            )
+                          }
+                          title="View ATS Score & keyword breakdown"
+                        >
+                          🎯 {application.ats_score}% ATS
+                        </button>
+                      )}
+                      <span className={`status-pill status-${(application.status || '').toLowerCase()}`}>
+                        {(application.status || '').replaceAll('_', ' ')}
+                      </span>
+                    </div>
                   </div>
 
                   {/* Interactive Status & View-Receipt Stepper */}
@@ -405,6 +438,14 @@ function CandidateDashboard() {
           </div>
         </section>
       </div>
+
+      {selectedAtsReport && (
+        <AtsModal
+          report={selectedAtsReport}
+          onClose={() => setSelectedAtsReport(null)}
+          title="Application ATS Screening Report"
+        />
+      )}
     </div>
   )
 }
@@ -416,6 +457,7 @@ function EmployerDashboard({ user }) {
   )
   const [applications, setApplications] = useState([])
   const [jobs, setJobs] = useState([])
+  const [selectedAtsApp, setSelectedAtsApp] = useState(null)
   const [companyForm, setCompanyForm] = useState({
     name: '',
     location: '',
@@ -873,8 +915,24 @@ function EmployerDashboard({ user }) {
                       {(application.candidate_email || 'C')[0].toUpperCase()}
                     </div>
                     <div className="applicant-details">
-                      <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
                         <strong>{application.candidate_email || 'Candidate'}</strong>
+                        {application.ats_score != null ? (
+                          <button
+                            type="button"
+                            className={`ats-badge ${
+                              application.ats_score >= 80
+                                ? 'ats-badge-green'
+                                : application.ats_score >= 60
+                                ? 'ats-badge-amber'
+                                : 'ats-badge-red'
+                            }`}
+                            onClick={() => setSelectedAtsApp(application)}
+                            title="Click to view full ATS score & keyword match breakdown"
+                          >
+                            🎯 {application.ats_score}% ATS Match
+                          </button>
+                        ) : null}
                         {application.viewed_at ? (
                           <span style={{ fontSize: '10px', color: '#165e2a', background: '#e9f6ea', padding: '2px 6px', borderRadius: '4px' }}>
                             ✓ Viewed
@@ -900,6 +958,17 @@ function EmployerDashboard({ user }) {
                           </button>
                         ) : (
                           <span className="muted-copy">No resume</span>
+                        )}
+
+                        {application.ats_score != null && (
+                          <button
+                            type="button"
+                            className="button button-secondary"
+                            style={{ minHeight: '28px', padding: '0 8px', fontSize: '10px' }}
+                            onClick={() => setSelectedAtsApp(application)}
+                          >
+                            📊 View ATS Audit
+                          </button>
                         )}
 
                         <button
@@ -1009,6 +1078,19 @@ function EmployerDashboard({ user }) {
             </form>
           </div>
         </div>
+      )}
+
+      {/* Employer ATS Breakdown Modal */}
+      {selectedAtsApp && (
+        <AtsModal
+          report={
+            selectedAtsApp.ats_report && Object.keys(selectedAtsApp.ats_report).length > 0
+              ? selectedAtsApp.ats_report
+              : { ats_score: selectedAtsApp.ats_score }
+          }
+          onClose={() => setSelectedAtsApp(null)}
+          title={`Candidate ATS Audit · ${selectedAtsApp.candidate_email}`}
+        />
       )}
     </div>
   )

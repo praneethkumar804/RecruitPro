@@ -70,6 +70,8 @@ class ApplicationSerializer(serializers.ModelSerializer):
             "applied_at",
             "viewed_at",
             "status_updated_at",
+            "ats_score",
+            "ats_report",
             "interviews",
         ]
         read_only_fields = [
@@ -79,6 +81,8 @@ class ApplicationSerializer(serializers.ModelSerializer):
             "applied_at",
             "viewed_at",
             "status_updated_at",
+            "ats_score",
+            "ats_report",
             "interviews",
         ]
 

@@ -104,4 +104,11 @@ export async function getJobs(params = {}) {
   return data
 }
 
+export async function checkAts(payload) {
+  const isFormData = payload instanceof FormData
+  const config = isFormData ? { headers: { 'Content-Type': 'multipart/form-data' } } : {}
+  const { data } = await api.post('/applications/check-ats/', payload, config)
+  return data
+}
+
 export default api

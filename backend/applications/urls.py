@@ -8,10 +8,12 @@ from .views import (
     ApplicationMarkViewedView,
     ScheduleInterviewView,
     InterviewListView,
+    AtsCheckView,
 )
 urlpatterns = [
     path("resumes/", ResumeCreateView.as_view(), name="resumes"),
     path("applications/", ApplicationListCreateView.as_view(), name="applications"),
+    path("applications/check-ats/", AtsCheckView.as_view(), name="application-check-ats"),
     path("applications/employer/", EmployerApplicationsView.as_view(), name="employer-applications"),
     path("applications/<int:pk>/status/", ApplicationStatusView.as_view(), name="application-status"),
     path("applications/<int:pk>/mark-viewed/", ApplicationMarkViewedView.as_view(), name="application-mark-viewed"),
