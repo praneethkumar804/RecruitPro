@@ -1,9 +1,15 @@
+from django.utils import timezone
 from rest_framework import generics, permissions, status
 from rest_framework.response import Response
 from rest_framework.views import APIView
 from django.shortcuts import get_object_or_404
-from .models import Application, Resume
-from .serializers import ApplicationSerializer, ResumeSerializer
+from .models import Application, Resume, Notification, Interview
+from .serializers import (
+    ApplicationSerializer,
+    ResumeSerializer,
+    NotificationSerializer,
+    InterviewSerializer,
+)
 from .permissions import IsCandidate
 from jobs.models import Job
 
@@ -16,7 +22,12 @@ class ResumeCreateView(generics.ListCreateAPIView):
 class ApplicationListCreateView(generics.ListCreateAPIView):
     serializer_class = ApplicationSerializer
     permission_classes = [IsCandidate]
-    def get_queryset(self): return Application.objects.filter(candidate=self.request.user).select_related("job", "resume")
+    def get_queryset(self):
+        return (
+            Application.objects.filter(candidate=self.request.user)
+            .select_related("job__company", "resume")
+            .prefetch_related("interviews")
+        )
     def perform_create(self, serializer): serializer.save(candidate=self.request.user)
 
 class EmployerApplicationsView(generics.ListAPIView):
@@ -24,7 +35,11 @@ class EmployerApplicationsView(generics.ListAPIView):
     def get_queryset(self):
         if not self.request.user.is_authenticated or self.request.user.role != "EMPLOYER":
             return Application.objects.none()
-        return Application.objects.filter(job__created_by=self.request.user).select_related("job", "candidate", "resume")
+        return (
+            Application.objects.filter(job__created_by=self.request.user)
+            .select_related("job__company", "candidate", "resume")
+            .prefetch_related("interviews")
+        )
 
 class ApplicationStatusView(APIView):
     def patch(self, request, pk):
@@ -37,4 +52,94 @@ class ApplicationStatusView(APIView):
             return Response({"status": ["Invalid status."]}, status=status.HTTP_400_BAD_REQUEST)
         application.status = new_status
         application.save(update_fields=["status"])
+        Notification.objects.create(
+            user=application.candidate,
+            message=f"Your application status for '{application.job.title}' was updated to {application.get_status_display()}."
+        )
         return Response(ApplicationSerializer(application, context={"request": request}).data)
+
+class NotificationListView(generics.ListAPIView):
+    serializer_class = NotificationSerializer
+    permission_classes = [permissions.IsAuthenticated]
+
+    def get_queryset(self):
+        return Notification.objects.filter(user=self.request.user).order_by("-created_at")
+
+
+class ApplicationMarkViewedView(APIView):
+    permission_classes = [permissions.IsAuthenticated]
+
+    def post(self, request, pk):
+        application = get_object_or_404(
+            Application.objects.select_related("job__company", "job__created_by", "candidate"),
+            pk=pk,
+        )
+        if request.user != application.job.created_by and not request.user.is_staff:
+            return Response({"detail": "Not authorized."}, status=status.HTTP_403_FORBIDDEN)
+
+        first_time = application.viewed_at is None
+        if first_time:
+            application.viewed_at = timezone.now()
+            if application.status == Application.Status.SUBMITTED:
+                application.status = Application.Status.REVIEWING
+            application.save(update_fields=["viewed_at", "status"])
+
+            Notification.objects.create(
+                user=application.candidate,
+                message=f"👀 {application.job.company.name} viewed your application and resume for '{application.job.title}'.",
+            )
+
+        return Response(ApplicationSerializer(application, context={"request": request}).data)
+
+
+class ScheduleInterviewView(APIView):
+    permission_classes = [permissions.IsAuthenticated]
+
+    def post(self, request, pk):
+        application = get_object_or_404(
+            Application.objects.select_related("job__company", "job__created_by", "candidate"),
+            pk=pk,
+        )
+        if request.user != application.job.created_by and not request.user.is_staff:
+            return Response({"detail": "Not authorized."}, status=status.HTTP_403_FORBIDDEN)
+
+        scheduled_at = request.data.get("scheduled_at")
+        if not scheduled_at:
+            return Response(
+                {"scheduled_at": ["This field is required."]},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        interview = Interview.objects.create(
+            application=application,
+            scheduled_at=scheduled_at,
+            interview_type=request.data.get("interview_type", "ONLINE"),
+            meeting_link=request.data.get("meeting_link", ""),
+            notes=request.data.get("notes", ""),
+            status="SCHEDULED",
+        )
+
+        application.status = Application.Status.SHORTLISTED
+        application.save(update_fields=["status"])
+
+        Notification.objects.create(
+            user=application.candidate,
+            message=f"📅 An interview has been scheduled for '{application.job.title}' with {application.job.company.name}. Check your dashboard for details.",
+        )
+
+        return Response(InterviewSerializer(interview).data, status=status.HTTP_201_CREATED)
+
+
+class InterviewListView(generics.ListAPIView):
+    serializer_class = InterviewSerializer
+    permission_classes = [permissions.IsAuthenticated]
+
+    def get_queryset(self):
+        user = self.request.user
+        if user.role == "EMPLOYER":
+            return Interview.objects.filter(
+                application__job__created_by=user
+            ).select_related("application__job__company", "application__candidate").order_by("scheduled_at")
+        return Interview.objects.filter(
+            application__candidate=user
+        ).select_related("application__job__company", "application__candidate").order_by("scheduled_at")

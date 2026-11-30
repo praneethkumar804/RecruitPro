@@ -18,7 +18,7 @@ services:
   backend:
     build: ./backend
     env_file: .env
-    command: sh -c "python manage.py makemigrations accounts companies jobs applications networking && python manage.py migrate && python manage.py runserver 0.0.0.0:8000"
+    command: sh -c "python manage.py migrate && python manage.py runserver 0.0.0.0:8000"
     volumes:
       - ./backend:/app
       - media_data:/app/media

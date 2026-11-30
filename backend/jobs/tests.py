@@ -53,3 +53,43 @@ def test_employer_can_edit_and_delete_own_job():
 
     assert delete_response.status_code == 204
     assert not Job.objects.filter(id=job.id).exists()
+
+
+@pytest.mark.django_db
+def test_candidate_can_analyze_job_fit():
+    candidate = User.objects.create_user(
+        email="cand_ai@test.com",
+        username="cand_ai",
+        password="StrongPass!234",
+        role="CANDIDATE",
+    )
+    employer = User.objects.create_user(
+        email="emp_ai@test.com",
+        username="emp_ai",
+        password="StrongPass!234",
+        role="EMPLOYER",
+    )
+    company = Company.objects.create(name="AI Tech", location="Bangalore")
+    EmployerProfile.objects.create(user=employer, company=company)
+    job = Job.objects.create(
+        company=company,
+        created_by=employer,
+        title="Senior Python & React Developer",
+        description="Looking for an experienced engineer skilled in Python, Django, React, and Docker.",
+        location="Bangalore",
+        status="PUBLISHED",
+    )
+    client = APIClient()
+    client.force_authenticate(user=candidate)
+    response = client.post(
+        f"/api/jobs/{job.id}/analyze-fit/",
+        {"skills": "Python, Django, PostgreSQL, Git", "cover_letter": "I love building Django APIs."},
+        format="json",
+    )
+    assert response.status_code == 200
+    data = response.data
+    assert "Python" in data["matched_skills"]
+    assert "Django" in data["matched_skills"]
+    assert "React" in data["missing_skills"]
+    assert data["match_score"] > 0
+    assert "recommendations" in data

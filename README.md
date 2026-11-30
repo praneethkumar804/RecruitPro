@@ -6,16 +6,19 @@ A portfolio-grade application built using Django REST Framework, React (Vite), a
 
 ## Features
 
+- **AI Match & Skill-Gap Analyzer**: Instant compatibility scoring, matched skill badges, missing keyword detection, and actionable tailoring tips before applying.
+- **Application Journey Tracker & Read Receipts**: Visual 5-stage progress stepper with real-time timestamps showing when an employer opens/views a candidate's resume.
+- **Built-in Interview Scheduling**: Integrated calendar scheduling for online video screens (Google Meet / Zoom), technical walkthroughs, and in-person interviews with automatic candidate alerts.
 - Custom user model with candidate, employer, and admin roles
-- JWT authentication
+- JWT authentication with automatic background token refresh
 - Company and employer ownership
 - Job creation, editing, deletion, search, and filtering
 - Candidate applications with duplicate-application protection
 - Employer application review and status updates
-- Resume upload endpoint
+- Secure resume upload and management
 - Professional network with follows, connections, and posts
 - OpenAPI / Swagger documentation
-- Backend tests and Docker Compose support
+- Comprehensive backend automated test suite and Docker Compose support
 
 ## Architecture
 
@@ -90,7 +93,6 @@ pytest
 - Employer onboarding and company verification
 - Candidate profile editor and skills
 - Private resume preview and download
-- Interview scheduling and notifications
 - Email verification and password reset
 - Analytics and reporting
 

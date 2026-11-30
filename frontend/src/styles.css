@@ -486,3 +486,215 @@ main { flex: 1; }
   .composer-footer > span { order: 2; width: 100%; margin-left: 0; }
   .composer-footer .button { margin-left: auto; }
 }
+
+/* AI Fit Analyzer & Unique Features */
+.ai-fit-card {
+  margin-top: 24px;
+  padding: 20px;
+  background: #f4f8f3;
+  border: 1px solid #dbe6da;
+  border-radius: 12px;
+}
+.ai-fit-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 12px;
+}
+.ai-fit-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-weight: 700;
+  font-size: 15px;
+  color: var(--green-dark);
+}
+.ai-score-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 12px;
+  border-radius: 20px;
+  font-size: 12px;
+  font-weight: 800;
+  background: white;
+  border: 1px solid #cfe0cd;
+  color: var(--green-dark);
+}
+.ai-score-badge.high { background: #e6f6e8; color: #1e6b2c; border-color: #b7e4bc; }
+.ai-score-badge.mid { background: #fff8e6; color: #9a6500; border-color: #fce19a; }
+.ai-score-badge.low { background: #faeded; color: #a43a3a; border-color: #f3c2c2; }
+.ai-skills-section { margin-top: 14px; }
+.ai-skills-section h4 {
+  margin: 0 0 6px 0;
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+  color: #647568;
+}
+.skills-pills-wrap {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 10px;
+}
+.skill-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 10px;
+  border-radius: 14px;
+  font-size: 11px;
+  font-weight: 600;
+}
+.skill-pill.matched {
+  background: #e4f4e7;
+  color: #266b37;
+  border: 1px solid #c2e5c8;
+}
+.skill-pill.missing {
+  background: #fff4e5;
+  color: #a45a00;
+  border: 1px solid #fde2b9;
+}
+.ai-recommendations {
+  margin-top: 12px;
+  padding: 10px 14px;
+  background: white;
+  border-radius: 8px;
+  border: 1px solid #e1eade;
+  font-size: 11px;
+  line-height: 1.6;
+  color: #4a5a4d;
+}
+.ai-recommendations ul {
+  margin: 4px 0 0 0;
+  padding-left: 18px;
+}
+
+/* Application Timeline Tracker */
+.app-tracker-wrap {
+  margin-top: 12px;
+  padding: 14px;
+  background: #fbfdfa;
+  border: 1px solid #e8efe6;
+  border-radius: 10px;
+}
+.timeline-steps {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  position: relative;
+  margin-top: 8px;
+}
+.timeline-steps::before {
+  content: '';
+  position: absolute;
+  top: 12px;
+  left: 20px;
+  right: 20px;
+  height: 2px;
+  background: #e2e8df;
+  z-index: 1;
+}
+.timeline-step {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  position: relative;
+  z-index: 2;
+  text-align: center;
+  flex: 1;
+}
+.timeline-dot {
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background: white;
+  border: 2px solid #cbd6c7;
+  display: grid;
+  place-items: center;
+  font-size: 10px;
+  font-weight: 700;
+  color: #8c978b;
+  transition: all .2s;
+}
+.timeline-step.completed .timeline-dot {
+  background: var(--green);
+  border-color: var(--green);
+  color: white;
+}
+.timeline-step.active .timeline-dot {
+  background: white;
+  border-color: var(--green);
+  color: var(--green);
+  box-shadow: 0 0 0 4px #2e694d22;
+}
+.timeline-label {
+  margin-top: 6px;
+  font-size: 10px;
+  font-weight: 600;
+  color: #647568;
+}
+.timeline-step.completed .timeline-label,
+.timeline-step.active .timeline-label {
+  color: var(--ink);
+  font-weight: 700;
+}
+.timeline-time {
+  font-size: 9px;
+  color: #929d94;
+  margin-top: 2px;
+}
+.view-receipt-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 7px;
+  background: #eaf3ff;
+  color: #175499;
+  border-radius: 4px;
+  font-size: 10px;
+  font-weight: 600;
+  margin-left: 6px;
+}
+
+/* Modal styles for interview scheduling */
+.modal-overlay {
+  position: fixed;
+  inset: 0;
+  background: rgba(20, 30, 22, 0.48);
+  backdrop-filter: blur(2px);
+  display: grid;
+  place-items: center;
+  z-index: 1000;
+  padding: 16px;
+}
+.modal-card {
+  width: min(500px, 100%);
+  background: white;
+  border-radius: 14px;
+  padding: 24px;
+  box-shadow: 0 16px 40px rgba(0, 0, 0, 0.16);
+  border: 1px solid #e1e7de;
+}
+.modal-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 16px;
+}
+.modal-header h3 {
+  margin: 0;
+  font-size: 18px;
+  font-family: var(--heading);
+  color: var(--ink);
+}
+.modal-actions {
+  display: flex;
+  gap: 10px;
+  justify-content: flex-end;
+  margin-top: 20px;
+}
+

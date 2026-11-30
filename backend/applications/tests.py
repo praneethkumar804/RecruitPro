@@ -78,3 +78,158 @@ def test_employer_applications_include_candidate_resume_url(tmp_path):
     application = response.data["results"][0]
     assert application["candidate_email"] == "applicant@example.com"
     assert application["resume_file"].endswith("applicant-resume.pdf")
+
+
+@pytest.mark.django_db
+def test_application_status_update_creates_notification(tmp_path):
+    employer = User.objects.create_user(
+        email="emp@example.com",
+        username="emp",
+        password="StrongPass!234",
+        role="EMPLOYER",
+    )
+    candidate = User.objects.create_user(
+        email="cand@example.com",
+        username="cand",
+        password="StrongPass!234",
+        role="CANDIDATE",
+    )
+    company = Company.objects.create(name="Emp Co", location="Chennai")
+    job = Job.objects.create(
+        company=company,
+        created_by=employer,
+        title="Developer",
+        description="Dev role",
+        location="Chennai",
+        status="PUBLISHED",
+    )
+    with override_settings(MEDIA_ROOT=tmp_path):
+        uploaded_file = SimpleUploadedFile(
+            "resume.pdf",
+            b"%PDF-1.4 test resume",
+            content_type="application/pdf",
+        )
+        resume = Resume.objects.create(
+            candidate=candidate,
+            file=uploaded_file,
+            original_name="resume.pdf",
+        )
+        application = Application.objects.create(
+            job=job,
+            candidate=candidate,
+            resume=resume,
+            status="SUBMITTED",
+        )
+        client = APIClient()
+        client.force_authenticate(user=employer)
+        response = client.patch(
+            f"/api/applications/{application.id}/status/",
+            {"status": "SHORTLISTED"},
+            format="json",
+        )
+
+    assert response.status_code == 200
+    assert response.data["status"] == "SHORTLISTED"
+
+    # Verify notification created for candidate
+    cand_client = APIClient()
+    cand_client.force_authenticate(user=candidate)
+    notif_resp = cand_client.get("/api/notifications/")
+    assert notif_resp.status_code == 200
+    assert notif_resp.data["count"] == 1
+    assert "Shortlisted" in notif_resp.data["results"][0]["message"]
+
+
+@pytest.mark.django_db
+def test_employer_mark_viewed_notifies_candidate(tmp_path):
+    employer = User.objects.create_user(
+        email="emp_v@example.com",
+        username="emp_v",
+        password="StrongPass!234",
+        role="EMPLOYER",
+    )
+    candidate = User.objects.create_user(
+        email="cand_v@example.com",
+        username="cand_v",
+        password="StrongPass!234",
+        role="CANDIDATE",
+    )
+    company = Company.objects.create(name="Viewed Corp", location="Delhi")
+    job = Job.objects.create(
+        company=company,
+        created_by=employer,
+        title="QA Engineer",
+        description="Test web apps",
+        location="Delhi",
+        status="PUBLISHED",
+    )
+    with override_settings(MEDIA_ROOT=tmp_path):
+        resume = Resume.objects.create(
+            candidate=candidate,
+            file=SimpleUploadedFile("cv.pdf", b"%PDF-1.4 sample", content_type="application/pdf"),
+            original_name="cv.pdf",
+        )
+        app = Application.objects.create(job=job, candidate=candidate, resume=resume, status="SUBMITTED")
+
+    client = APIClient()
+    client.force_authenticate(user=employer)
+    resp = client.post(f"/api/applications/{app.id}/mark-viewed/")
+    assert resp.status_code == 200
+    assert resp.data["viewed_at"] is not None
+
+    cand_client = APIClient()
+    cand_client.force_authenticate(user=candidate)
+    notifs = cand_client.get("/api/notifications/")
+    assert notifs.data["count"] == 1
+    assert "viewed your application" in notifs.data["results"][0]["message"]
+
+
+@pytest.mark.django_db
+def test_schedule_interview_notifies_candidate(tmp_path):
+    employer = User.objects.create_user(
+        email="emp_int@example.com",
+        username="emp_int",
+        password="StrongPass!234",
+        role="EMPLOYER",
+    )
+    candidate = User.objects.create_user(
+        email="cand_int@example.com",
+        username="cand_int",
+        password="StrongPass!234",
+        role="CANDIDATE",
+    )
+    company = Company.objects.create(name="Interview Corp", location="Mumbai")
+    job = Job.objects.create(
+        company=company,
+        created_by=employer,
+        title="Fullstack Dev",
+        description="Full stack role",
+        location="Mumbai",
+        status="PUBLISHED",
+    )
+    with override_settings(MEDIA_ROOT=tmp_path):
+        resume = Resume.objects.create(
+            candidate=candidate,
+            file=SimpleUploadedFile("cv2.pdf", b"%PDF-1.4 sample", content_type="application/pdf"),
+            original_name="cv2.pdf",
+        )
+        app = Application.objects.create(job=job, candidate=candidate, resume=resume, status="SUBMITTED")
+
+    client = APIClient()
+    client.force_authenticate(user=employer)
+    payload = {
+        "scheduled_at": "2026-12-01T10:00:00Z",
+        "interview_type": "VIDEO",
+        "meeting_link": "https://meet.google.com/abc-defg-hij",
+        "notes": "Bring your laptop for technical walkthrough.",
+    }
+    resp = client.post(f"/api/applications/{app.id}/schedule-interview/", payload, format="json")
+    assert resp.status_code == 201
+    assert resp.data["meeting_link"] == "https://meet.google.com/abc-defg-hij"
+
+    # Candidate notification check
+    cand_client = APIClient()
+    cand_client.force_authenticate(user=candidate)
+    notifs = cand_client.get("/api/notifications/")
+    assert notifs.data["count"] == 1
+    assert "interview has been scheduled" in notifs.data["results"][0]["message"]
