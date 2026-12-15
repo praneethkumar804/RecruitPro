@@ -1,3 +1,5 @@
+import logging
+
 from django.utils import timezone
 from rest_framework import generics, permissions, status
 from rest_framework.response import Response
@@ -9,10 +11,13 @@ from .serializers import (
     ResumeSerializer,
     NotificationSerializer,
     InterviewSerializer,
+    ScheduleInterviewSerializer,
 )
-from .permissions import IsCandidate
+from .permissions import IsCandidate, IsEmployer
 from jobs.models import Job
 from .ats_analyzer import extract_text_from_file, analyze_ats
+
+logger = logging.getLogger(__name__)
 
 class ResumeCreateView(generics.ListCreateAPIView):
     serializer_class = ResumeSerializer
@@ -41,13 +46,13 @@ class ApplicationListCreateView(generics.ListCreateAPIView):
                 application.ats_report = report
                 application.save(update_fields=["ats_score", "ats_report"])
         except Exception:
-            pass
+            logger.exception("ATS scoring failed for application %s", application.pk)
 
 class EmployerApplicationsView(generics.ListAPIView):
     serializer_class = ApplicationSerializer
+    permission_classes = [IsEmployer]
+
     def get_queryset(self):
-        if not self.request.user.is_authenticated or self.request.user.role != "EMPLOYER":
-            return Application.objects.none()
         return (
             Application.objects.filter(job__created_by=self.request.user)
             .select_related("job__company", "candidate", "resume")
@@ -116,24 +121,19 @@ class ScheduleInterviewView(APIView):
         if request.user != application.job.created_by and not request.user.is_staff:
             return Response({"detail": "Not authorized."}, status=status.HTTP_403_FORBIDDEN)
 
-        scheduled_at = request.data.get("scheduled_at")
-        if not scheduled_at:
+        if application.status == Application.Status.REJECTED:
             return Response(
-                {"scheduled_at": ["This field is required."]},
+                {"detail": "Cannot schedule an interview for a rejected application."},
                 status=status.HTTP_400_BAD_REQUEST,
             )
 
-        interview = Interview.objects.create(
-            application=application,
-            scheduled_at=scheduled_at,
-            interview_type=request.data.get("interview_type", "ONLINE"),
-            meeting_link=request.data.get("meeting_link", ""),
-            notes=request.data.get("notes", ""),
-            status="SCHEDULED",
-        )
+        serializer = ScheduleInterviewSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        interview = serializer.save(application=application, status="SCHEDULED")
 
-        application.status = Application.Status.SHORTLISTED
-        application.save(update_fields=["status"])
+        if application.status in (Application.Status.SUBMITTED, Application.Status.REVIEWING):
+            application.status = Application.Status.SHORTLISTED
+            application.save(update_fields=["status"])
 
         Notification.objects.create(
             user=application.candidate,

@@ -1,7 +1,10 @@
+from datetime import timedelta
+
 import pytest
 from django.contrib.auth import get_user_model
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import override_settings
+from django.utils import timezone
 from rest_framework.test import APIClient
 from companies.models import Company
 from jobs.models import Job
@@ -218,7 +221,7 @@ def test_schedule_interview_notifies_candidate(tmp_path):
     client = APIClient()
     client.force_authenticate(user=employer)
     payload = {
-        "scheduled_at": "2026-12-01T10:00:00Z",
+        "scheduled_at": (timezone.now() + timedelta(days=7)).isoformat(),
         "interview_type": "VIDEO",
         "meeting_link": "https://meet.google.com/abc-defg-hij",
         "notes": "Bring your laptop for technical walkthrough.",
@@ -351,4 +354,143 @@ def test_application_submission_calculates_ats(tmp_path):
         first_app = emp_resp.data["results"][0]
         assert first_app["ats_score"] is not None
         assert first_app["ats_report"]["ats_score"] is not None
+
+
+@pytest.mark.django_db
+def test_employer_applications_permission_denies_candidate_and_anonymous():
+    anon_client = APIClient()
+    assert anon_client.get("/api/applications/employer/").status_code == 401
+
+    candidate = User.objects.create_user(
+        email="perm_cand@example.com",
+        username="perm_cand",
+        password="StrongPass!234",
+        role="CANDIDATE",
+    )
+    cand_client = APIClient()
+    cand_client.force_authenticate(user=candidate)
+    assert cand_client.get("/api/applications/employer/").status_code == 403
+
+
+@pytest.mark.django_db
+def test_schedule_interview_validation_and_status_handling(tmp_path):
+    employer = User.objects.create_user(
+        email="val_emp@example.com",
+        username="val_emp",
+        password="StrongPass!234",
+        role="EMPLOYER",
+    )
+    candidate = User.objects.create_user(
+        email="val_cand@example.com",
+        username="val_cand",
+        password="StrongPass!234",
+        role="CANDIDATE",
+    )
+    company = Company.objects.create(name="Val Corp", location="Pune")
+    job = Job.objects.create(
+        company=company,
+        created_by=employer,
+        title="Backend Engineer",
+        description="Python & Django",
+        location="Pune",
+        status="PUBLISHED",
+    )
+    with override_settings(MEDIA_ROOT=tmp_path):
+        resume = Resume.objects.create(
+            candidate=candidate,
+            file=SimpleUploadedFile("cv3.pdf", b"%PDF-1.4 sample", content_type="application/pdf"),
+            original_name="cv3.pdf",
+        )
+        app = Application.objects.create(job=job, candidate=candidate, resume=resume, status="SUBMITTED")
+
+    client = APIClient()
+    client.force_authenticate(user=employer)
+
+    # Past date is rejected
+    past_resp = client.post(
+        f"/api/applications/{app.id}/schedule-interview/",
+        {"scheduled_at": (timezone.now() - timedelta(days=1)).isoformat(), "interview_type": "ONLINE"},
+        format="json",
+    )
+    assert past_resp.status_code == 400
+    assert "scheduled_at" in past_resp.data
+
+    # Invalid interview type is rejected
+    bad_type_resp = client.post(
+        f"/api/applications/{app.id}/schedule-interview/",
+        {"scheduled_at": (timezone.now() + timedelta(days=2)).isoformat(), "interview_type": "INVALID"},
+        format="json",
+    )
+    assert bad_type_resp.status_code == 400
+    assert "interview_type" in bad_type_resp.data
+
+    # HIRED status is preserved rather than forced to SHORTLISTED
+    app.status = Application.Status.HIRED
+    app.save(update_fields=["status"])
+    hired_resp = client.post(
+        f"/api/applications/{app.id}/schedule-interview/",
+        {"scheduled_at": (timezone.now() + timedelta(days=3)).isoformat(), "interview_type": "ONLINE"},
+        format="json",
+    )
+    assert hired_resp.status_code == 201
+    app.refresh_from_db()
+    assert app.status == Application.Status.HIRED
+
+    # REJECTED application cannot be scheduled
+    app.status = Application.Status.REJECTED
+    app.save(update_fields=["status"])
+    rej_resp = client.post(
+        f"/api/applications/{app.id}/schedule-interview/",
+        {"scheduled_at": (timezone.now() + timedelta(days=4)).isoformat(), "interview_type": "ONLINE"},
+        format="json",
+    )
+    assert rej_resp.status_code == 400
+
+
+@pytest.mark.django_db
+def test_ats_scoring_failure_logs_exception(caplog, monkeypatch, tmp_path):
+    employer = User.objects.create_user(
+        email="log_emp@example.com",
+        username="log_emp",
+        password="StrongPass!234",
+        role="EMPLOYER",
+    )
+    candidate = User.objects.create_user(
+        email="log_cand@example.com",
+        username="log_cand",
+        password="StrongPass!234",
+        role="CANDIDATE",
+    )
+    company = Company.objects.create(name="Log Corp", location="Remote")
+    job = Job.objects.create(
+        company=company,
+        created_by=employer,
+        title="Platform Engineer",
+        description="Python",
+        location="Remote",
+        status="PUBLISHED",
+    )
+
+    def broken_ats(*args, **kwargs):
+        raise RuntimeError("simulated ats failure")
+
+    monkeypatch.setattr("applications.views.analyze_ats", broken_ats)
+
+    with override_settings(MEDIA_ROOT=tmp_path):
+        resume = Resume.objects.create(
+            candidate=candidate,
+            file=SimpleUploadedFile("cv_log.txt", b"Python developer", content_type="text/plain"),
+            original_name="cv_log.txt",
+        )
+        client = APIClient()
+        client.force_authenticate(user=candidate)
+        with caplog.at_level("ERROR", logger="applications.views"):
+            resp = client.post(
+                "/api/applications/",
+                {"job": job.id, "resume": resume.id, "cover_letter": "Hi"},
+                format="json",
+            )
+
+    assert resp.status_code == 201
+    assert any("ATS scoring failed for application" in rec.message for rec in caplog.records)
 

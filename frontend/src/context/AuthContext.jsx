@@ -8,14 +8,9 @@ export function AuthProvider({ children }) {
   const [authLoading, setAuthLoading] = useState(true)
 
   useEffect(() => {
-    if (!localStorage.getItem('access_token')) {
-      setAuthLoading(false)
-      return
-    }
     api.get('/auth/me/')
       .then(({ data }) => setUser(data))
       .catch(() => {
-        logout()
         setUser(null)
       })
       .finally(() => setAuthLoading(false))
@@ -32,8 +27,8 @@ export function AuthProvider({ children }) {
     return await register(userData)
   }
 
-  function logoutUser() {
-    logout()
+  async function logoutUser() {
+    await logout()
     setUser(null)
   }
 

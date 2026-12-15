@@ -5,9 +5,9 @@ from django.conf import settings
 from django.conf.urls.static import static
 from django.http import JsonResponse
 
-from rest_framework_simplejwt.views import (
-    TokenObtainPairView,
-    TokenRefreshView,
+from accounts.views import (
+    CookieTokenObtainPairView,
+    CookieTokenRefreshView,
 )
 
 from drf_spectacular.views import (
@@ -55,12 +55,12 @@ urlpatterns = [
     # Authentication APIs
     path(
         "api/auth/token/",
-        TokenObtainPairView.as_view(),
+        CookieTokenObtainPairView.as_view(),
         name="token_obtain_pair",
     ),
     path(
         "api/auth/token/refresh/",
-        TokenRefreshView.as_view(),
+        CookieTokenRefreshView.as_view(),
         name="token_refresh",
     ),
     path("api/auth/", include("accounts.urls")),

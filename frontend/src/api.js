@@ -1,24 +1,19 @@
 import axios from 'axios'
 
-const api = axios.create({ baseURL: import.meta.env.VITE_API_BASE_URL || '/api' })
-
-api.interceptors.request.use(config => {
-  const token = localStorage.getItem('access_token')
-  if (token) {
-    config.headers.Authorization = `Bearer ${token}`
-  }
-  return config
+const api = axios.create({
+  baseURL: import.meta.env.VITE_API_BASE_URL || '/api',
+  withCredentials: true,
 })
 
 let isRefreshing = false
 let failedQueue = []
 
-const processQueue = (error, token = null) => {
+const processQueue = (error) => {
   failedQueue.forEach(prom => {
     if (error) {
       prom.reject(error)
     } else {
-      prom.resolve(token)
+      prom.resolve()
     }
   })
   failedQueue = []
@@ -30,47 +25,34 @@ api.interceptors.response.use(
     const originalRequest = error.config
     if (!originalRequest) return Promise.reject(error)
 
-    const isAuthEndpoint = originalRequest.url?.includes('/auth/token/') || originalRequest.url?.includes('/auth/register/')
+    const isAuthEndpoint =
+      originalRequest.url?.includes('/auth/token/') ||
+      originalRequest.url?.includes('/auth/register/') ||
+      originalRequest.url?.includes('/auth/logout/')
 
     if (error.response?.status === 401 && !originalRequest._retry && !isAuthEndpoint) {
       if (isRefreshing) {
         return new Promise((resolve, reject) => {
           failedQueue.push({ resolve, reject })
         })
-          .then(token => {
-            originalRequest.headers.Authorization = `Bearer ${token}`
-            return api(originalRequest)
-          })
+          .then(() => api(originalRequest))
           .catch(err => Promise.reject(err))
       }
 
       originalRequest._retry = true
       isRefreshing = true
 
-      const refreshToken = localStorage.getItem('refresh_token')
-      if (!refreshToken) {
-        isRefreshing = false
-        logout()
-        return Promise.reject(error)
-      }
-
       try {
-        const { data } = await axios.post(
+        await axios.post(
           `${import.meta.env.VITE_API_BASE_URL || '/api'}/auth/token/refresh/`,
-          { refresh: refreshToken }
+          {},
+          { withCredentials: true }
         )
-        const newAccess = data.access
-        localStorage.setItem('access_token', newAccess)
-        if (data.refresh) {
-          localStorage.setItem('refresh_token', data.refresh)
-        }
-        api.defaults.headers.common.Authorization = `Bearer ${newAccess}`
-        originalRequest.headers.Authorization = `Bearer ${newAccess}`
-        processQueue(null, newAccess)
+        processQueue(null)
         return api(originalRequest)
       } catch (refreshError) {
-        processQueue(refreshError, null)
-        logout()
+        processQueue(refreshError)
+        await logout()
         return Promise.reject(refreshError)
       } finally {
         isRefreshing = false
@@ -83,14 +65,15 @@ api.interceptors.response.use(
 
 export async function login(email, password) {
   const { data } = await api.post('/auth/token/', { email, password })
-  localStorage.setItem('access_token', data.access)
-  localStorage.setItem('refresh_token', data.refresh)
   return data
 }
 
-export function logout() {
-  localStorage.removeItem('access_token')
-  localStorage.removeItem('refresh_token')
+export async function logout() {
+  try {
+    await api.post('/auth/logout/')
+  } catch {
+    // Ignore logout errors if session is already expired
+  }
 }
 
 export async function register(user) {

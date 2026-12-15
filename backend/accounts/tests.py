@@ -57,3 +57,46 @@ def test_me_returns_null_company_for_employer_without_profile():
 
     assert response.status_code == 200
     assert response.data["company_id"] is None
+
+
+@pytest.mark.django_db
+def test_cookie_jwt_login_refresh_blacklist_and_logout():
+    User.objects.create_user(
+        email="jwt@example.com",
+        username="jwtuser",
+        password="StrongPass!234",
+        role="CANDIDATE",
+    )
+    client = APIClient()
+
+    # Login sets HttpOnly cookies and does not expose tokens in JSON body
+    login_resp = client.post(
+        "/api/auth/token/",
+        {"email": "jwt@example.com", "password": "StrongPass!234"},
+        format="json",
+    )
+    assert login_resp.status_code == 200
+    assert "access" not in login_resp.data
+    assert "refresh" not in login_resp.data
+    assert login_resp.cookies["access_token"]["httponly"] is True
+    assert login_resp.cookies["refresh_token"]["httponly"] is True
+    old_refresh = login_resp.cookies["refresh_token"].value
+
+    # Authenticated request works via HttpOnly cookie
+    me_resp = client.get("/api/auth/me/")
+    assert me_resp.status_code == 200
+    assert me_resp.data["email"] == "jwt@example.com"
+
+    # Refresh rotates token and blacklists old refresh token
+    refresh_resp = client.post("/api/auth/token/refresh/", {}, format="json")
+    assert refresh_resp.status_code == 200
+    assert refresh_resp.cookies["refresh_token"].value != old_refresh
+
+    reuse_resp = client.post("/api/auth/token/refresh/", {"refresh": old_refresh}, format="json")
+    assert reuse_resp.status_code == 401
+
+    # Logout blacklists current refresh token and clears cookies
+    logout_resp = client.post("/api/auth/logout/", {}, format="json")
+    assert logout_resp.status_code == 200
+    assert logout_resp.cookies["access_token"].value == ""
+    assert logout_resp.cookies["refresh_token"].value == ""

@@ -1,3 +1,4 @@
+import logging
 import re
 import io
 from typing import Dict, List, Set, Any
@@ -8,6 +9,8 @@ except ImportError:
     pypdf = None
 
 from jobs.ai_analyzer import COMMON_SKILLS, extract_skills_from_text, normalize_text
+
+logger = logging.getLogger(__name__)
 
 ACTION_VERBS = {
     "achieved", "acquired", "administered", "analyzed", "architected", "automated",
@@ -77,6 +80,7 @@ def extract_text_from_file(file_obj) -> str:
             with open(file_obj, "rb") as f:
                 return _read_bytes_content(f.read(), file_obj)
         except Exception:
+            logger.exception("Failed to read resume file from path %s", file_obj)
             return ""
 
     # If it's a Django UploadedFile or file-like object
@@ -91,6 +95,7 @@ def extract_text_from_file(file_obj) -> str:
         filename = getattr(file_obj, "name", "")
         return _read_bytes_content(raw_bytes, filename)
     except Exception:
+        logger.exception("Failed to read uploaded resume file %s", getattr(file_obj, "name", "<unknown>"))
         return ""
 
 
@@ -111,7 +116,7 @@ def _read_bytes_content(raw_bytes: bytes, filename: str = "") -> str:
                         pages_text.append(pt)
                 text = "\n".join(pages_text)
             except Exception:
-                pass
+                logger.warning("pypdf failed to extract text from %s", filename or "<bytes>", exc_info=True)
 
         # If pypdf failed or produced very little text, try stream extraction
         if not text or len(text.strip()) < 50:
@@ -121,7 +126,7 @@ def _read_bytes_content(raw_bytes: bytes, filename: str = "") -> str:
                 if len(ascii_text.strip()) > len(text.strip()):
                     text = ascii_text
             except Exception:
-                pass
+                logger.warning("Fallback ASCII extraction failed for %s", filename or "<bytes>", exc_info=True)
 
     if not text:
         # Try decoding as utf-8 / latin-1

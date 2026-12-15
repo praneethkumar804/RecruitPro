@@ -1,5 +1,8 @@
+from django.utils import timezone
 from rest_framework import serializers
 from .models import Application, Resume, Notification, Interview
+
+ALLOWED_INTERVIEW_TYPES = {"ONLINE", "VIDEO", "TECHNICAL", "HR", "ONSITE"}
 
 
 class ResumeSerializer(serializers.ModelSerializer):
@@ -44,7 +47,26 @@ class InterviewSerializer(serializers.ModelSerializer):
             "notes",
             "status",
         ]
-        read_only_fields = ["id", "application", "job_title", "company_name", "candidate_email"]
+        read_only_fields = ["id", "application", "job_title", "company_name", "candidate_email", "status"]
+
+
+class ScheduleInterviewSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = Interview
+        fields = ["scheduled_at", "interview_type", "meeting_link", "notes"]
+
+    def validate_scheduled_at(self, value):
+        if value <= timezone.now():
+            raise serializers.ValidationError("Interview must be scheduled in the future.")
+        return value
+
+    def validate_interview_type(self, value):
+        normalized = (value or "ONLINE").strip().upper()
+        if normalized not in ALLOWED_INTERVIEW_TYPES:
+            raise serializers.ValidationError(
+                f"Invalid interview type. Allowed: {', '.join(sorted(ALLOWED_INTERVIEW_TYPES))}."
+            )
+        return normalized
 
 
 class ApplicationSerializer(serializers.ModelSerializer):
